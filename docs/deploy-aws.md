@@ -1,0 +1,36 @@
+# Deploying the update and download site to AWS
+
+What it is: a private S3 bucket behind CloudFront (HTTPS only). It serves `index.html` (download page), `update.json` (the feed the app's "Check for updates" reads) and the installer under `downloads/`. Nothing else runs on AWS. The Astro backend stays on the user's machine.
+
+## One-time setup (about 5 minutes, in the AWS console)
+
+1. CloudFormation → Create stack → With new resources → Upload `infra/astro-hosting.yml`.
+2. Stack name `astro-hosting`. Leave `GitHubRepo` as is. If the account already has a GitHub OIDC provider (`token.actions.githubusercontent.com`), set `CreateGitHubOidcProvider` to `false`.
+3. Tick the box that allows creating IAM resources, then create the stack.
+4. From the Outputs tab, copy `RoleArn`, `BucketName`, `DistributionId` and `SiteUrl`.
+
+## Connect GitHub (repository variables, none of these are secrets)
+
+Settings → Secrets and variables → Actions → Variables, or with the CLI:
+
+```
+gh variable set AWS_ROLE_ARN   --body "<RoleArn>"
+gh variable set AWS_REGION     --body "<the region you used>"
+gh variable set S3_BUCKET      --body "<BucketName>"
+gh variable set CLOUDFRONT_ID  --body "<DistributionId>"
+gh variable set SITE_URL       --body "<SiteUrl, no trailing slash>"
+```
+
+## What happens next
+
+- Every push to `main` runs CI (format, typecheck, unit tests, e2e on Windows). When CI succeeds, `Deploy to AWS` builds the installer with the feed URL baked in (`MAIN_VITE_UPDATE_URL`), then a separate job (the only one with AWS access, through OIDC, no stored keys) uploads the installer, then the page, then `update.json`, and refreshes the CDN.
+- Run it by hand from the Actions tab (`Deploy to AWS` → Run workflow).
+- The role can only be assumed by this repository's `main` branch.
+- Until the variables are set the deploy workflow skips itself.
+
+## Things to know
+
+- The installer is not code-signed, so Windows SmartScreen warns. The download page shows its SHA-256.
+- The app only tells the user an update exists and links to it; it never downloads or installs anything.
+- `ASTRO_UPDATE_URL` at runtime overrides the baked-in feed.
+- The bucket is kept (not deleted) if the stack is deleted.

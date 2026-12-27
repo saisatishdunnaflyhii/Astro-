@@ -16,7 +16,7 @@ npm workspaces (pnpm not installed; do not install globally without asking).
 
 ## Rules
 
-- No git in this project (user instruction): do not run git commands, init, commit or push.
+- Git: the project was git-free until the user asked (2026-12-27) to push to `main` of github.com/saisatishdunnaflyhii/Astro- (public). Only commit or push when the user asks. Commit with the repo-local GitHub noreply identity, never the user's real email; push with `git -c credential.helper= -c "credential.helper=!gh auth git-credential" push`. CI is `.github/workflows/ci.yml`; AWS deploy is `deploy.yml` (see `docs/deploy-aws.md`).
 - Windows is primary, macOS required, Linux out of scope. Target 16 GB RAM.
 - Exactly four agents; exactly one executes at a time. The orchestrator is never a fifth agent.
 - Every agent action passes orchestrator permission checks; destructive, network, dependency and deploy actions need user approval.
@@ -33,7 +33,7 @@ npm workspaces (pnpm not installed; do not install globally without asking).
 
 ## Spec Kit
 
-Installed from github/spec-kit (v1.5.1) with the Claude integration: skills `/speckit-constitution`, `-specify`, `-clarify`, `-plan`, `-tasks`, `-analyze`, `-checklist`, `-implement`, `-converge` in `.claude/skills/`; templates and scripts in `.specify/`. The git extension is not installed, so keep it that way (no git).
+Installed from github/spec-kit (v1.5.1) with the Claude integration: skills `/speckit-constitution`, `-specify`, `-clarify`, `-plan`, `-tasks`, `-analyze`, `-checklist`, `-implement`, `-converge` in `.claude/skills/`; templates and scripts in `.specify/`. The Spec Kit git extension is not installed; keep it that way.
 
 ## Implemented so far
 
