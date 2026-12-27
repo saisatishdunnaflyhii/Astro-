@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe('safeResolve', () => {
   it('resolves inside the root and refuses everything that leaves it', async () => {
-    expect(await safeResolve(root, 'src/a.ts')).toBe(join(root, 'src', 'a.ts'));
+    expect(await safeResolve(root, 'src/a.ts')).toBe(join(realpathSync(root), 'src', 'a.ts'));
     await expect(safeResolve(root, '../x')).rejects.toThrow(/outside/);
     await expect(safeResolve(root, join(outside, 'x'))).rejects.toThrow(/outside/);
   });

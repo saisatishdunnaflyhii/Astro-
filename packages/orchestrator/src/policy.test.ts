@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PermissionPolicy, classify } from './policy';
 
 const root = process.platform === 'win32' ? 'C:\\proj' : '/proj';
@@ -59,5 +62,56 @@ describe('PermissionPolicy', () => {
   it('asks for shell and unknown tools', () => {
     expect(policy.evaluate(shell('node -v')).decision).toBe('ask');
     expect(policy.evaluate({ agent: 'tester', tool: 'Mystery', input: {} }).decision).toBe('ask');
+  });
+});
+
+describe('PermissionPolicy hardening', () => {
+  const write = (file_path: string) =>
+    policy.evaluate({ agent: 'developer', tool: 'Write', input: { file_path } });
+  const read = (tool: string, input: Record<string, unknown>) =>
+    policy.evaluate({ agent: 'developer', tool, input });
+
+  it('treats .git, .astro and .env case-insensitively, as Windows does', () => {
+    expect(write('.GIT/config').decision).toBe('deny');
+    expect(write('.Astro/last-release.json').decision).toBe('deny');
+    expect(write('.ENV').decision).toBe('ask');
+    expect(read('Read', { file_path: '.Env.local' }).decision).toBe('ask');
+  });
+
+  it('ignores trailing dots, spaces and stream suffixes that Windows drops', () => {
+    expect(write('.git./config').decision).toBe('deny');
+    expect(write('.git /config').decision).toBe('deny');
+    expect(write('.git::$INDEX_ALLOCATION/x').decision).toBe('deny');
+    expect(write('.env.').decision).toBe('ask');
+  });
+
+  it('asks when a search names files outside the project or env files', () => {
+    expect(read('Glob', { pattern: '../../**/*.pem' }).decision).toBe('ask');
+    expect(read('Glob', { pattern: 'C:\\Users\\*\\.ssh\\*' }).decision).toBe('ask');
+    expect(read('Grep', { pattern: 'key', glob: '**/.env*' }).decision).toBe('ask');
+    expect(read('Grep', { pattern: 'key', glob: '..\\other\\*' }).decision).toBe('ask');
+    expect(read('Glob', { pattern: 'src/**/*.ts' }).decision).toBe('allow');
+    expect(read('Grep', { pattern: 'TODO', glob: '*.ts', path: 'src' }).decision).toBe('allow');
+  });
+});
+
+describe('PermissionPolicy and links', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'astro-policy-'));
+    mkdirSync(join(dir, 'project'));
+    mkdirSync(join(dir, 'outside'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('does not let a link inside the project lead outside it', () => {
+    symlinkSync(join(dir, 'outside'), join(dir, 'project', 'link'), 'junction');
+    const p = new PermissionPolicy({ projectRoot: join(dir, 'project') });
+    const at = (file_path: string, tool = 'Write') =>
+      p.evaluate({ agent: 'developer', tool, input: { file_path } });
+    expect(at('link/secret.txt').decision).toBe('deny');
+    expect(at('link/new/secret.txt').decision).toBe('deny');
+    expect(at('link/secret.txt', 'Read').decision).toBe('ask');
+    expect(at('plain/file.txt').decision).toBe('allow');
   });
 });
