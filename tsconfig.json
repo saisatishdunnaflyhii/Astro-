@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": ["packages/*/src/**/*.ts"],
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@astro/shared": ["packages/shared/src/index.ts"],
+      "@astro/orchestrator": ["packages/orchestrator/src/index.ts"],
+      "@astro/agents": ["packages/agents/src/index.ts"],
+      "@astro/ai-gateway": ["packages/ai-gateway/src/index.ts"],
+      "@astro/tools": ["packages/tools/src/index.ts"],
+      "@astro/storage": ["packages/storage/src/index.ts"]
+    }
+  }
+}
