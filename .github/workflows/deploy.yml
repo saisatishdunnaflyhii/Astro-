@@ -1,0 +1,67 @@
+name: Deploy to AWS
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.AWS_ROLE_ARN != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      MAIN_VITE_UPDATE_URL: ${{ vars.SITE_URL }}/update.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the installer
+        run: npm run package -w @astro/desktop
+      - name: Write the site (installer, update feed, download page)
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          node scripts/make-site.mjs \
+            --version "$version" \
+            --installer "release/Astro-Setup-$version.exe" \
+            --site-url "${{ vars.SITE_URL }}" \
+            --out site
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload (installer first, then the feed that points at it)
+        shell: bash
+        run: |
+          aws s3 cp site/downloads/ "s3://${{ vars.S3_BUCKET }}/downloads/" --recursive \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp site/index.html "s3://${{ vars.S3_BUCKET }}/index.html" \
+            --content-type "text/html; charset=utf-8" --cache-control "no-cache"
+          aws s3 cp site/update.json "s3://${{ vars.S3_BUCKET }}/update.json" \
+            --content-type "application/json" --cache-control "no-cache"
+      - name: Refresh the CDN
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_ID }}" --paths "/update.json" "/index.html"
+        shell: bash
+      - name: Check the live feed
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 "${{ vars.SITE_URL }}/update.json"

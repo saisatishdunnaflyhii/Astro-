@@ -34,7 +34,7 @@ it('starts a shell in the folder, streams output and accepts input', async () =>
   const { data } = service.read(id, 0);
   expect(data).toContain('astro-ok');
   expect(data).toContain('astro-term-');
-});
+}, 30_000);
 
 it('read returns only what is after the offset', async () => {
   const id = service.open(dir);

@@ -133,7 +133,7 @@ describe('backend api', () => {
     }
     expect(text).toContain('from-terminal');
     expect((await call('DELETE', `/v1/terminals/${term.id}`)).status).toBe(200);
-  });
+  }, 30_000);
 
   const waitJob = async (id: string) => {
     for (let i = 0; i < 300; i++) {

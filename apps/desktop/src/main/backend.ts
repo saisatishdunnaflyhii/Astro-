@@ -20,6 +20,9 @@ const probe = async (info: BackendInfo): Promise<boolean> => {
   }
 };
 
+/** The update feed baked in at build time by the deploy workflow; ASTRO_UPDATE_URL overrides it. */
+const BUILT_IN_FEED: string | undefined = import.meta.env.MAIN_VITE_UPDATE_URL;
+
 /** Reuses a running backend recorded in backend.json, or starts a detached one that outlives the window. */
 export async function ensureBackend(dataDir: string, script: string): Promise<BackendInfo> {
   const file = join(dataDir, 'backend.json');
@@ -30,6 +33,7 @@ export async function ensureBackend(dataDir: string, script: string): Promise<Ba
 
   const env = {
     ASTRO_BACKEND_IDLE_MS: String(30 * 60_000),
+    ...(BUILT_IN_FEED ? { ASTRO_UPDATE_URL: BUILT_IN_FEED } : {}),
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1',
     ASTRO_DATA_DIR: dataDir,
