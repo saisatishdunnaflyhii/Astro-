@@ -129,6 +129,49 @@ function Section({
   );
 }
 
+/** The one scrolling box of a wide table. It takes focus, so the keyboard can scroll it. */
+function Scroller({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="overflow-x-auto [&_[data-slot=table-container]]:overflow-visible"
+    >
+      {children}
+    </div>
+  );
+}
+
+function DataTable({
+  label,
+  testId,
+  columns,
+  children,
+}: {
+  label: string;
+  testId: string;
+  columns: string[];
+  children: ReactNode;
+}) {
+  return (
+    <Scroller label={label}>
+      <Table data-testid={testId}>
+        <TableHeader>
+          <TableRow>
+            {columns.map((c) => (
+              <TableHead key={c} scope="col">
+                {c}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>{children}</TableBody>
+      </Table>
+    </Scroller>
+  );
+}
+
 function ActionButton({
   label,
   onClick,
@@ -155,7 +198,7 @@ function RunActions({ run, name, act }: { run: RunSummary; name: string; act: Ac
   if (FINISHED.includes(run.phase)) return null;
   const toggle = run.paused ? 'resume' : 'pause';
   return (
-    <span className="flex gap-1">
+    <span className="flex flex-wrap gap-1">
       <ActionButton
         label={`${run.paused ? 'Resume' : 'Pause'} the run in ${name}`}
         onClick={() => void act('POST', `/v1/runs/${run.id}/${toggle}`)}
@@ -179,43 +222,36 @@ function RunsTable({ runs, names, act }: { runs: RunSummary[]; names: Names; act
       title="Agent runs"
       empty={runs.length === 0 ? 'No runs yet.' : undefined}
     >
-      <Table data-testid="dashboard-runs">
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">Project</TableHead>
-            <TableHead scope="col">Brief</TableHead>
-            <TableHead scope="col">State</TableHead>
-            <TableHead scope="col">Updated</TableHead>
-            <TableHead scope="col">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {runs.map((r) => {
-            const name = names.byRoot(r.projectRoot);
-            return (
-              <TableRow key={r.id}>
-                <TableCell>{name}</TableCell>
-                <TableCell className="max-w-40 truncate" title={r.brief}>
-                  {r.brief}
-                </TableCell>
-                <TableCell
-                  className={r.phase === 'failed' ? 'text-destructive' : undefined}
-                  title={r.failure}
-                >
-                  {PHASES[r.phase] ?? r.phase}
-                  {r.paused && !FINISHED.includes(r.phase) ? ' (paused)' : ''}
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {duration(secondsSince(r.updatedAt))} ago
-                </TableCell>
-                <TableCell>
-                  <RunActions run={r} name={name} act={act} />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <DataTable
+        label="Agent runs table"
+        testId="dashboard-runs"
+        columns={['Project', 'Brief', 'State', 'Updated', 'Actions']}
+      >
+        {runs.map((r) => {
+          const name = names.byRoot(r.projectRoot);
+          return (
+            <TableRow key={r.id}>
+              <TableCell className="whitespace-normal">{name}</TableCell>
+              <TableCell className="max-w-40 truncate" title={r.brief}>
+                {r.brief}
+              </TableCell>
+              <TableCell
+                className={`whitespace-normal ${r.phase === 'failed' ? 'text-destructive' : ''}`}
+                title={r.failure}
+              >
+                {PHASES[r.phase] ?? r.phase}
+                {r.paused && !FINISHED.includes(r.phase) ? ' (paused)' : ''}
+              </TableCell>
+              <TableCell className="whitespace-normal tabular-nums">
+                {duration(secondsSince(r.updatedAt))} ago
+              </TableCell>
+              <TableCell>
+                <RunActions run={r} name={name} act={act} />
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </DataTable>
     </Section>
   );
 }
@@ -229,49 +265,41 @@ function JobsTable({ jobs, names, act }: { jobs: JobSummary[]; names: Names; act
         jobs.length === 0 ? 'No jobs yet. Test runs and dependency audits appear here.' : undefined
       }
     >
-      <Table data-testid="dashboard-jobs">
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">Job</TableHead>
-            <TableHead scope="col">Project</TableHead>
-            <TableHead scope="col">Status</TableHead>
-            <TableHead scope="col">Time</TableHead>
-            <TableHead scope="col">Detail</TableHead>
-            <TableHead scope="col">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {jobs.slice(0, 20).map((j) => {
-            const project = names.byId(j.projectId);
-            const end = j.finishedAt ? Date.parse(j.finishedAt) : undefined;
-            return (
-              <TableRow key={j.id} data-job-status={j.status}>
-                <TableCell>{JOB_KINDS[j.kind]}</TableCell>
-                <TableCell>{project}</TableCell>
-                <TableCell className={j.status === 'failed' ? 'text-destructive' : undefined}>
-                  {JOB_STATUS[j.status]}
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {duration(secondsSince(j.startedAt, end))}
-                </TableCell>
-                <TableCell className="max-w-40 truncate" title={j.error}>
-                  {j.error ?? '–'}
-                </TableCell>
-                <TableCell>
-                  {j.status === 'running' && (
-                    <ActionButton
-                      label={`Cancel ${JOB_KINDS[j.kind].toLowerCase()} in ${project}`}
-                      onClick={() => void act('POST', `/v1/jobs/${j.id}/cancel`)}
-                    >
-                      Cancel
-                    </ActionButton>
-                  )}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <DataTable
+        label="Background jobs table"
+        testId="dashboard-jobs"
+        columns={['Job', 'Project', 'Status', 'Time', 'Detail', 'Actions']}
+      >
+        {jobs.slice(0, 20).map((j) => {
+          const project = names.byId(j.projectId);
+          const end = j.finishedAt ? Date.parse(j.finishedAt) : undefined;
+          return (
+            <TableRow key={j.id} data-job-status={j.status}>
+              <TableCell>{JOB_KINDS[j.kind]}</TableCell>
+              <TableCell className="whitespace-normal">{project}</TableCell>
+              <TableCell className={j.status === 'failed' ? 'text-destructive' : undefined}>
+                {JOB_STATUS[j.status]}
+              </TableCell>
+              <TableCell className="tabular-nums">
+                {duration(secondsSince(j.startedAt, end))}
+              </TableCell>
+              <TableCell className="max-w-40 truncate" title={j.error}>
+                {j.error ?? '–'}
+              </TableCell>
+              <TableCell>
+                {j.status === 'running' && (
+                  <ActionButton
+                    label={`Cancel ${JOB_KINDS[j.kind].toLowerCase()} in ${project}`}
+                    onClick={() => void act('POST', `/v1/jobs/${j.id}/cancel`)}
+                  >
+                    Cancel
+                  </ActionButton>
+                )}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </DataTable>
     </Section>
   );
 }

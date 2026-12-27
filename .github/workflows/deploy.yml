@@ -9,17 +9,21 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: deploy
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
+    # Only a push to main of this repository: never a fork's pull request that happens to use a branch called main.
     if: >-
       vars.AWS_ROLE_ARN != '' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -29,6 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -45,12 +50,30 @@ jobs:
             --installer "release/Astro-Setup-$version.exe" \
             --site-url "${{ vars.SITE_URL }}" \
             --out site
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site
+          retention-days: 3
+
+  deploy:
+    # The only job that can get AWS credentials. It runs no project code, only the AWS CLI.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Upload (installer first, then the feed that points at it)
-        shell: bash
         run: |
           aws s3 cp site/downloads/ "s3://${{ vars.S3_BUCKET }}/downloads/" --recursive \
             --cache-control "public,max-age=31536000,immutable"
@@ -60,8 +83,5 @@ jobs:
             --content-type "application/json" --cache-control "no-cache"
       - name: Refresh the CDN
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_ID }}" --paths "/update.json" "/index.html"
-        shell: bash
       - name: Check the live feed
-        shell: bash
-        run: |
-          curl --fail --silent --show-error --retry 5 --retry-delay 5 "${{ vars.SITE_URL }}/update.json"
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 5 "${{ vars.SITE_URL }}/update.json"

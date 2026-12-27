@@ -60,6 +60,16 @@ test('a run that needs approval shows up, and can be stopped from the dashboard'
   await expect(page.getByTestId('stat-Waiting for you')).toHaveText('0');
 });
 
+test('a narrow window keeps the tables usable without a keyboard trap', async () => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await openDashboard();
+  const runs = page.getByTestId('dashboard-runs');
+  await expect(runs).toBeVisible();
+  await page.mouse.move(0, 0);
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 test('a test run is a job: it can be cancelled and the dashboard records it', async () => {
   const marker = join(work, 'started').replace(/\\/g, '/');
   writeFileSync(
