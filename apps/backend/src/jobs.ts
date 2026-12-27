@@ -133,6 +133,8 @@ export class JobManager {
         const tmp = `${this.file}.tmp`;
         await writeFile(tmp, snapshot);
         await rename(tmp, this.file);
-      });
+      })
+      // The history is a convenience; a full disk or locked file must not crash the backend.
+      .catch(() => undefined);
   }
 }

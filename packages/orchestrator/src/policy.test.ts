@@ -95,6 +95,31 @@ describe('PermissionPolicy hardening', () => {
   });
 });
 
+describe('PermissionPolicy search selectors that hide their target', () => {
+  const search = (tool: string, input: Record<string, unknown>) =>
+    policy.evaluate({ agent: 'developer', tool, input }).decision;
+
+  it('asks for braces, classes and dot-prefixed wildcards, which can expand to env files or ..', () => {
+    expect(search('Glob', { pattern: '{..,src}/**' })).toBe('ask');
+    expect(search('Glob', { pattern: '.e[n]v*' })).toBe('ask');
+    expect(search('Grep', { pattern: 'x', glob: '.{env,git}*' })).toBe('ask');
+    expect(search('Glob', { pattern: '.*' })).toBe('ask');
+    expect(search('Glob', { pattern: 'src/**/*.{ts,tsx}' })).toBe('allow');
+  });
+});
+
+describe.runIf(process.platform === 'win32')('PermissionPolicy and Windows short names', () => {
+  it('refuses 8.3 short names that could stand for .git or .env', () => {
+    expect(
+      policy.evaluate({ agent: 'developer', tool: 'Write', input: { file_path: 'GIT~1/config' } })
+        .decision,
+    ).toBe('deny');
+    expect(
+      policy.evaluate({ agent: 'developer', tool: 'Read', input: { file_path: 'ENV~1' } }).decision,
+    ).toBe('ask');
+  });
+});
+
 describe('PermissionPolicy and links', () => {
   let dir: string;
   beforeEach(() => {
@@ -103,6 +128,22 @@ describe('PermissionPolicy and links', () => {
     mkdirSync(join(dir, 'outside'));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('does not let a dangling link lead outside the project either', () => {
+    const target = join(dir, 'outside', 'not-created-yet');
+    try {
+      symlinkSync(target, join(dir, 'project', 'dangling'), 'junction');
+    } catch {
+      return;
+    }
+    const p = new PermissionPolicy({ projectRoot: join(dir, 'project') });
+    const decision = p.evaluate({
+      agent: 'developer',
+      tool: 'Write',
+      input: { file_path: 'dangling/x.txt' },
+    });
+    expect(decision.decision).toBe('deny');
+  });
 
   it('does not let a link inside the project lead outside it', () => {
     symlinkSync(join(dir, 'outside'), join(dir, 'project', 'link'), 'junction');

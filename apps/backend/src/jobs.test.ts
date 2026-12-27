@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -101,6 +102,15 @@ describe('JobManager', () => {
     expect(list).toHaveLength(100);
     expect(list[0]!.projectId).toBe('p104');
     expect('result' in list[0]!).toBe(false);
+  });
+
+  it('keeps working when the job history cannot be saved', async () => {
+    writeFileSync(join(dir, 'blocker'), 'a file, not a folder');
+    const jobs = (current = new JobManager(join(dir, 'blocker', 'data')));
+    const job = jobs.start({ kind: 'tests', projectId: 'p1' }, async () => ({ ok: true }));
+    await jobs.settled(job.id);
+    await expect(jobs.flush()).resolves.toBeUndefined();
+    expect(jobs.get(job.id)?.status).toBe('done');
   });
 
   it('never stores secrets from errors or results', async () => {

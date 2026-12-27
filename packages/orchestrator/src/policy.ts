@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { AgentId } from '@astro/shared';
 
 export type ToolKind =
@@ -54,25 +54,43 @@ const canonical = (segment: string) =>
     .replace(/[. ]+$/, '')
     .toLowerCase();
 
-/** The real location of a path that may not exist yet: links are followed up to the first part that does. */
+const MAX_LINK_HOPS = 40;
+
+/** The real location of a path that may not exist yet. Links, including dangling ones, are followed by hand. */
 function realLocation(target: string): string {
   const missing: string[] = [];
   let existing = target;
-  for (;;) {
-    try {
-      return join(realpathSync(existing), ...missing.reverse());
-    } catch {
+  for (let hops = 0; hops <= MAX_LINK_HOPS;) {
+    const info = lstatSync(existing, { throwIfNoEntry: false });
+    if (info?.isSymbolicLink()) {
+      hops += 1;
+      existing = resolve(realpathSync.native(dirname(existing)), readlinkSync(existing));
+    } else if (info) {
+      return join(realpathSync.native(existing), ...missing.reverse());
+    } else {
       const parent = dirname(existing);
       if (parent === existing) return target;
-      missing.push(existing.slice(parent.length).replace(/^[\\/]+/, ''));
+      missing.push(basename(existing));
       existing = parent;
     }
   }
+  throw new Error('too many links');
 }
 
 const SEARCH_SELECTOR: Record<string, string> = { glob: 'pattern', grep: 'glob' };
-const leavesProject = (selector: string) =>
-  isAbsolute(selector) || /^[a-z]:/i.test(selector) || selector.split(/[\\/]/).includes('..');
+
+/** Why a Glob/Grep file selector needs the user's say, judged on what it could expand to. */
+function selectorRisk(selector: string): string | null {
+  if (isAbsolute(selector) || /^[a-z]:/i.test(selector) || /\.\./.test(selector))
+    return 'search outside the project folder';
+  if (
+    /\.env/i.test(selector) ||
+    /(^|[\\/])\.[^\\/]*[*?[{]/.test(selector) ||
+    /[{,[]\./.test(selector)
+  )
+    return 'environment files may hold secrets';
+  return null;
+}
 
 const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'cmd']);
 const READ_TOOLS = new Set(['read', 'glob', 'grep', 'ls']);
@@ -105,10 +123,9 @@ export class PermissionPolicy {
       const where = this.locate(request);
       if (where && !where.inside) return ask('read outside the project folder');
       const selector = request.input[SEARCH_SELECTOR[request.tool.toLowerCase()] ?? ''];
-      if (typeof selector === 'string') {
-        if (leavesProject(selector)) return ask('search outside the project folder');
-        if (/\.env/i.test(selector)) return ask('environment files may hold secrets');
-      }
+      const risk = typeof selector === 'string' ? selectorRisk(selector) : null;
+      if (risk) return ask(risk);
+      if (where?.short) return ask('short file names can hide protected files');
       if (where?.segments.some((s) => s.startsWith('.env')))
         return ask('environment files may hold secrets');
       return { decision: 'allow', kind, reason: 'read inside the project' };
@@ -117,6 +134,7 @@ export class PermissionPolicy {
       const where = this.locate(request);
       if (!where) return ask('write without a file path');
       if (!where.inside) return deny('writes outside the project folder are forbidden');
+      if (where.short) return deny('short file names are not allowed');
       if (where.segments.includes('.git')) return deny('writes inside .git are forbidden');
       if (where.segments.includes('.astro')) return deny('writes inside .astro are forbidden');
       if (request.agent === 'planner' && !isPlanningPath(where.segments))
@@ -133,9 +151,15 @@ export class PermissionPolicy {
   private locate(request: ToolRequest) {
     const raw = request.input['file_path'] ?? request.input['path'];
     if (typeof raw !== 'string' || raw === '') return null;
-    const root = realLocation(resolve(this.options.projectRoot));
-    const rel = relative(root, realLocation(resolve(root, raw)));
-    const inside = !rel.startsWith('..') && !isAbsolute(rel);
-    return { inside, segments: rel.split(sep).map(canonical) };
+    try {
+      const root = realLocation(resolve(this.options.projectRoot));
+      const rel = relative(root, realLocation(resolve(root, raw)));
+      const inside = !rel.startsWith('..') && !isAbsolute(rel);
+      const segments = rel.split(sep).map(canonical);
+      const short = process.platform === 'win32' && segments.some((s) => /~\d/.test(s));
+      return { inside, segments, short };
+    } catch {
+      return { inside: false, segments: [], short: false };
+    }
   }
 }
