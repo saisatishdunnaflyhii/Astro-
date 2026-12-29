@@ -4,8 +4,10 @@ Description: Astro update feed and download site (private S3 behind CloudFront) 
 Parameters:
   GitHubRepo:
     Type: String
-    Default: saisatishdunnaflyhii/Astro-
-    Description: owner/name of the GitHub repository allowed to deploy
+    Default: saisatishdunnaflyhii@312887887/Astro-@1513768417
+    Description: >-
+      Repository allowed to deploy, exactly as it appears in GitHub's sign-in subject after "repo:".
+      Repositories created after 2026-07-15 use owner@ownerId/name@repoId.
   CreateGitHubOidcProvider:
     Type: String
     Default: 'true'

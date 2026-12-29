@@ -1,10 +1,7 @@
 name: Deploy to AWS
 
+# Manual only: each run publishes the installer publicly, so a push must never start it.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -16,14 +13,7 @@ concurrency:
 
 jobs:
   build:
-    # Only a push to main of this repository: never a fork's pull request that happens to use a branch called main.
-    if: >-
-      vars.AWS_ROLE_ARN != '' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository))
+    if: vars.AWS_ROLE_ARN != '' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -32,7 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
