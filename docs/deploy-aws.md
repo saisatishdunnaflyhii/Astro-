@@ -23,10 +23,10 @@ gh variable set SITE_URL       --body "<SiteUrl, no trailing slash>"
 
 ## What happens next
 
-- Nothing is published automatically. Pushes to `main` only run CI (format, typecheck, unit tests, e2e on Windows).
-- To publish, check that CI passed on `main`, then run `Deploy to AWS` from the Actions tab (Run workflow) or with `gh workflow run deploy.yml`. It builds the installer with the feed URL baked in (`MAIN_VITE_UPDATE_URL`), then a separate job (the only one with AWS access, through OIDC, no stored keys) uploads the installer, then the page, then `update.json`, and refreshes the CDN.
+- Every push to `main` runs CI (format, typecheck, unit tests, e2e on Windows). When CI succeeds, `Deploy to AWS` builds the installer with the feed URL baked in (`MAIN_VITE_UPDATE_URL`), then a separate job (the only one with AWS access, through OIDC, no stored keys) uploads the installer, then the page, then `update.json`, and refreshes the CDN.
+- Run it by hand from the Actions tab (`Deploy to AWS` → Run workflow).
 - The role can only be assumed by this repository's `main` branch.
-- Until the variables are set the deploy workflow skips itself, even when run by hand.
+- Until the variables are set the deploy workflow skips itself.
 
 ## Things to know
 
